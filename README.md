@@ -59,7 +59,7 @@
 
 ## GitLab Token 权限
 
-`gitlab_token` 用于调用 GitLab Releases API 创建或更新 Release，以及在 tag 尚未同步时创建 tag。
+`gitlab_token` 用于推送 tag、上传附件及同步 GitLab Release。
 
 ### 创建 fine-grained token
 
@@ -67,15 +67,14 @@
 **Fine-grained personal access token**，项目范围选择目标项目，并授予：
 
 - **Release**：`Read`、`Create`、`Update`
-- **Generic Packages**：`Create`
+- **Release Link**：`Create`、`Update`
+- **Package**：`Read`、`Create`
 - **Code**：`Push`
 
 生成后立即复制 token，并将其保存为 GitHub repository secret `GITLAB_TOKEN`。
 token 所属用户仍需对目标项目拥有 `Developer` 或更高权限。
 
 也可以使用 Project access token 或传统 Personal access token。传统 token 需要勾选 `api` scope，且 token 所属用户对目标项目拥有 `Developer` 或更高权限。
-
-本 Action 会先向 GitLab 推送 tag，再将附件上传到 Generic Package Registry，最后通过 API 创建或更新 Release 并关联包下载地址，因此需要 `Code: Push`、`Generic Packages: Create` 和 Release 权限。不需要单独的 Repository Tags 权限。请将 token 保存为 GitHub Actions secret，例如 `GITLAB_TOKEN`。
 
 ## 执行流程
 

@@ -17,6 +17,7 @@ set -euo pipefail
 GITLAB_PROJECT="${GITLAB_PROJECT:-${GITHUB_REPOSITORY}}"
 GITLAB_API="https://gitlab.com/api/v4"
 GITLAB_PROJECT_ID=$(printf '%s' "$GITLAB_PROJECT" | jq -sRr @uri)
+GITLAB_TAG=$(printf '%s' "$TAG" | jq -sRr @uri)
 AUTH_HEADER="PRIVATE-TOKEN: ${GITLAB_TOKEN}"
 GITHUB_STEP_SUMMARY="${GITHUB_STEP_SUMMARY:-}"
 UPLOAD_JOBS="${UPLOAD_JOBS:-4}"
@@ -60,7 +61,7 @@ GIT_ASKPASS="$askpass_file" GIT_TERMINAL_PROMPT=0 git push --force \
 echo "Reading GitHub release ${TAG} ..."
 gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" >"$release_json"
 
-release_url="${GITLAB_API}/projects/${GITLAB_PROJECT_ID}/releases/${TAG}"
+release_url="${GITLAB_API}/projects/${GITLAB_PROJECT_ID}/releases/${GITLAB_TAG}"
 release_response=$(mktemp)
 release_status=$(curl -sS -o "$release_response" -w '%{http_code}' \
   --header "$AUTH_HEADER" "$release_url")
@@ -77,7 +78,7 @@ case "$release_status" in
     ;;
   *)
     if [[ "$release_status" == "403" ]]; then
-      echo "GitLab denied Release API access (HTTP 403). Grant the fine-grained token Project features > Release > Read, Create, and Update; Package Registry > Generic Packages > Create; and Git and other operations > Code > Push, and ensure the token owner can access the project." >&2
+      echo "GitLab denied Release API access (HTTP 403). Check the token's Release permissions and project access." >&2
     fi
     cat "$release_response" >&2
     echo "Failed to inspect GitLab release ${TAG} (HTTP ${release_status})." >&2
@@ -95,43 +96,54 @@ upload_asset() {
   local package_name
   local package_version
   local package_url
-  local filepath
+  local direct_asset_path
+  local package_file
+  local package_status
   name=$(basename "$file")
   link_file="${link_dir}/${name}.json"
   package_name=$(printf '%s' "$PACKAGE_NAME" | jq -sRr @uri)
   package_version=$(printf '%s' "$PACKAGE_VERSION" | jq -sRr @uri)
   package_url="${GITLAB_API}/projects/${GITLAB_PROJECT_ID}/packages/generic/${package_name}/${package_version}/$(printf '%s' "$name" | jq -sRr @uri)"
-  filepath=$(printf '%s' "$name" | sed 's/[^A-Za-z0-9._-]/-/g')
-
-  if jq -e --arg name "$name" \
-    'any(.[]; .name == $name and (.url | contains("/packages/generic/")))' \
-    "$existing_links" >/dev/null; then
-    jq --arg name "$name" \
-      'map(select(.name == $name and (.url | contains("/packages/generic/"))))[0]' \
-      "$existing_links" >"$link_file"
-    echo "Reusing GitLab package for ${name} ..."
-    return
+  if [[ "$name" =~ ^[A-Za-z0-9._-]*[A-Za-z0-9]$ ]] && ((${#name} <= 118)); then
+    direct_asset_path="/binaries/${name}"
+  else
+    direct_asset_path="/binaries/asset-$(printf '%s' "$name" | shasum -a 256 | cut -c1-32)"
   fi
 
-  upload_response=$(mktemp)
-  echo "Uploading ${name} to GitLab Generic Package Registry ..."
-  if ! curl -sS --fail-with-body --retry 3 --retry-delay 5 --retry-all-errors \
-    --header "$AUTH_HEADER" \
-    --upload-file "$file" \
-    "$package_url" >"$upload_response"; then
-    cat "$upload_response" >&2
+  package_file=$(mktemp)
+  package_status=$(curl -sS -L -o "$package_file" -w '%{http_code}' \
+    --header "$AUTH_HEADER" "$package_url") || {
+    rm -f "$package_file"
+    return 1
+  }
+  if [[ "$package_status" == 200 ]] && cmp -s "$file" "$package_file"; then
+    echo "Reusing GitLab package for ${name} ..."
+  elif [[ "$package_status" == 200 || "$package_status" == 404 ]]; then
+    upload_response=$(mktemp)
+    echo "Uploading ${name} to GitLab Generic Package Registry ..."
+    if ! curl -sS --fail-with-body --retry 3 --retry-delay 5 --retry-all-errors \
+      --header "$AUTH_HEADER" \
+      --upload-file "$file" \
+      "$package_url" >"$upload_response"; then
+      cat "$upload_response" >&2
+      rm -f "$upload_response" "$package_file"
+      return 1
+    fi
     rm -f "$upload_response"
+  else
+    echo "Failed to read GitLab package ${name} (HTTP ${package_status}); check Package Read permission." >&2
+    rm -f "$package_file"
     return 1
   fi
+  rm -f "$package_file"
 
-  jq -n --arg name "$name" --arg url "$package_url" --arg filepath "$filepath" \
+  jq -n --arg name "$name" --arg url "$package_url" --arg path "$direct_asset_path" \
     '{
       name: $name,
       url: $url,
-      filepath: ("/binaries/" + $filepath),
+      direct_asset_path: $path,
       link_type: "package"
     }' >"$link_file"
-  rm -f "$upload_response"
 }
 export -f upload_asset
 export AUTH_HEADER GITLAB_API GITLAB_PROJECT_ID PACKAGE_NAME PACKAGE_VERSION existing_links link_dir
@@ -150,29 +162,39 @@ if (( upload_status != 0 )); then
   exit "$upload_status"
 fi
 
-if find "$link_dir" -type f -print -quit | grep -q .; then
-  links=$(find "$link_dir" -type f -print0 | xargs -0 jq -s .)
-else
-  links='[]'
-fi
-
-payload=$(jq -n --arg tag "$TAG" --slurpfile release "$release_json" \
-  --argjson links "$links" '
+payload=$(jq -n --arg tag "$TAG" --slurpfile release "$release_json" '
   $release[0] as $r |
   {
     tag_name: $tag,
     name: ($r.name // $tag),
-    description: ($r.body // ""),
-    assets: {links: $links}
+    description: ($r.body // "")
   }
 ')
 
 echo "${method} GitLab release ${TAG} ..."
-response=$(curl -fsS --request "$method" \
+curl -fsS --request "$method" \
   --header "$AUTH_HEADER" \
   --header "Content-Type: application/json" \
   --data "$payload" \
-  "$endpoint")
+  "$endpoint" >/dev/null
+
+while IFS= read -r -d '' link_file; do
+  name=$(jq -r '.name' "$link_file")
+  link_id=$(jq -r --arg name "$name" 'first(.[] | select(.name == $name) | .id) // empty' "$existing_links")
+  if [[ -n "$link_id" ]]; then
+    link_method=PUT
+    link_url="${release_url}/assets/links/${link_id}"
+  else
+    link_method=POST
+    link_url="${release_url}/assets/links"
+  fi
+  echo "${link_method} GitLab release link ${name} ..."
+  curl -fsS --request "$link_method" \
+    --header "$AUTH_HEADER" \
+    --header "Content-Type: application/json" \
+    --data @"$link_file" \
+    "$link_url" >/dev/null
+done < <(find "$link_dir" -type f -print0)
 
 release_web_url="https://gitlab.com/${GITLAB_PROJECT}/-/releases/${TAG}"
 if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
@@ -182,4 +204,4 @@ if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
   } >>"$GITHUB_STEP_SUMMARY"
 fi
 
-echo "$response" | jq -r '"Done: \(.tag_name) synced to GitLab with \((.assets.links // []) | length) asset links."'
+echo "Done: ${TAG} synced to GitLab."
