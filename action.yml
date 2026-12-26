@@ -1,38 +1,68 @@
-name: 'Atomgit Action'
-description: 'Sync a GitHub release (tag, body, and assets) to atomgit after GoReleaser or any release action.'
+name: 'Sync Release'
+description: 'Sync a GitHub release to AtomGit and/or GitLab after GoReleaser or any release action.'
 
 inputs:
+  # Common
   tag:
     description: 'Release tag to sync (e.g. v1.2.0)'
     required: true
-  owner:
-    description: 'Repository owner (used in API paths)'
-    required: true
-  repo:
-    description: 'Repository name'
-    required: true
-  atomgit_token:
-    description: 'atomgit API token'
-    required: true
-  atomgit_user:
-    description: 'atomgit username for git push. Defaults to owner when the repo belongs to a personal account.'
-    required: false
   upload_jobs:
     description: 'Max concurrent asset uploads'
     required: false
     default: '4'
 
+  # AtomGit
+  atomgit_token:
+    description: 'AtomGit API token'
+    required: false
+  atomgit_project:
+    description: 'AtomGit project path. Defaults to the GitHub repository.'
+    required: false
+  atomgit_user:
+    description: 'AtomGit username for git push. Defaults to the project owner.'
+    required: false
+
+  # GitLab
+  gitlab_token:
+    description: 'GitLab API token'
+    required: false
+  gitlab_project:
+    description: 'GitLab project path. Defaults to the GitHub repository.'
+    required: false
+
 runs:
   using: 'composite'
   steps:
-    - name: Sync release to atomgit
+    - name: Validate providers
       shell: bash
-      run: ${{ github.action_path }}/sync-release.sh
+      env:
+        ATOMGIT_TOKEN: ${{ inputs.atomgit_token }}
+        GITLAB_TOKEN: ${{ inputs.gitlab_token }}
+      run: |
+        if [[ -z "$ATOMGIT_TOKEN" && -z "$GITLAB_TOKEN" ]]; then
+          echo "At least one of atomgit_token or gitlab_token is required." >&2
+          exit 1
+        fi
+
+    - name: Sync release to atomgit
+      if: ${{ inputs.atomgit_token != '' }}
+      shell: bash
+      run: ${{ github.action_path }}/sync-atomgit-release.sh
       env:
         GH_TOKEN: ${{ github.token }}
         ATOMGIT_TOKEN: ${{ inputs.atomgit_token }}
         ATOMGIT_USER: ${{ inputs.atomgit_user }}
         UPLOAD_JOBS: ${{ inputs.upload_jobs }}
         TAG: ${{ inputs.tag }}
-        OWNER: ${{ inputs.owner }}
-        REPO: ${{ inputs.repo }}
+        ATOMGIT_PROJECT: ${{ inputs.atomgit_project }}
+
+    - name: Sync release to GitLab
+      if: ${{ inputs.gitlab_token != '' }}
+      shell: bash
+      run: ${{ github.action_path }}/sync-gitlab-release.sh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GITLAB_TOKEN: ${{ inputs.gitlab_token }}
+        GITLAB_PROJECT: ${{ inputs.gitlab_project }}
+        UPLOAD_JOBS: ${{ inputs.upload_jobs }}
+        TAG: ${{ inputs.tag }}

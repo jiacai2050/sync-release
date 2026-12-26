@@ -4,23 +4,21 @@
 #
 # Required environment variables:
 #   TAG            - release tag (e.g. v1.2.0)
-#   OWNER          - repository owner (used in API paths)
-#   REPO           - repository name
 #   ATOMGIT_TOKEN  - atomgit API token
-#   ATOMGIT_USER   - atomgit username for git push (may differ from OWNER
-#                    when the repo belongs to an organization)
 #   GH_TOKEN       - GitHub token (for gh CLI)
 #   UPLOAD_JOBS    - max concurrent uploads (default: 4)
+# Optional:
+#   ATOMGIT_PROJECT - project path, defaults to GITHUB_REPOSITORY
+#   ATOMGIT_USER    - atomgit username for git push
 
 set -euo pipefail
 
 # Initialize and validate environment variables.
 : "${TAG:?TAG is required}"
-: "${OWNER:?OWNER is required}"
-: "${REPO:?REPO is required}"
 : "${ATOMGIT_TOKEN:?ATOMGIT_TOKEN is required}"
 : "${GH_TOKEN:?GH_TOKEN is required}"
-ATOMGIT_USER="${ATOMGIT_USER:-$OWNER}"
+ATOMGIT_PROJECT="${ATOMGIT_PROJECT:-${GITHUB_REPOSITORY}}"
+ATOMGIT_USER="${ATOMGIT_USER:-${ATOMGIT_PROJECT%%/*}}"
 UPLOAD_JOBS="${UPLOAD_JOBS:-4}"
 GITHUB_STEP_SUMMARY="${GITHUB_STEP_SUMMARY:-}"
 if ! [[ "$UPLOAD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
@@ -28,7 +26,7 @@ if ! [[ "$UPLOAD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
   exit 1
 fi
 
-API="https://api.atomgit.com/api/v5/repos/${OWNER}/${REPO}"
+API="https://api.atomgit.com/api/v5/repos/${ATOMGIT_PROJECT}"
 AUTH="access_token=${ATOMGIT_TOKEN}"
 tmpdir=""
 uploaded_dir=""
@@ -42,11 +40,9 @@ cleanup() {
 trap cleanup EXIT
 
 # Push tag to atomgit first.
-# ATOMGIT_USER is the HTTP push username, which may differ from OWNER when
-# the repository belongs to an organization.
 echo "Pushing tag ${TAG} to atomgit ..."
 git push --force \
-  "https://${ATOMGIT_USER}:${ATOMGIT_TOKEN}@atomgit.com/${OWNER}/${REPO}.git" \
+  "https://${ATOMGIT_USER}:${ATOMGIT_TOKEN}@atomgit.com/${ATOMGIT_PROJECT}.git" \
   "refs/tags/${TAG}:refs/tags/${TAG}"
 
 # Get release notes from GitHub
@@ -84,7 +80,7 @@ rm -f "$release_response"
 release_response=""
 
 # Add the AtomGit release URL to the GitHub Actions job summary.
-RELEASE_URL="https://atomgit.com/${OWNER}/${REPO}/releases/${TAG}"
+RELEASE_URL="https://atomgit.com/${ATOMGIT_PROJECT}/releases/${TAG}"
 if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
   {
     printf '## AtomGit Release\n\n'

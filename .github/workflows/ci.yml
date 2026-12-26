@@ -14,4 +14,4 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Run ShellCheck
-        run: shellcheck sync-release.sh
+        run: shellcheck *.sh
