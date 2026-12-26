@@ -48,6 +48,7 @@
 | 参数 | 必填 | 默认值 | 说明 |
 |---|---|---|---|
 | `tag` | 是 | | Release tag，如 `v1.2.0` |
+| `push_tag` | 否 | `true` | 是否推送 tag 到目标平台；设为 `false` 时 tag 须已存在 |
 | `atomgit_token` | 否 | | AtomGit API token；传入后同步 AtomGit |
 | `atomgit_project` | 否 | `GITHUB_REPOSITORY` | AtomGit 项目路径 |
 | `atomgit_user` | 否 | 项目 owner | git push 用的用户名。仓库属于组织时需要单独指定 |
@@ -69,7 +70,7 @@
 - **Release**：`Read`、`Create`、`Update`
 - **Release Link**：`Create`、`Update`
 - **Package**：`Read`、`Create`
-- **Code**：`Push`
+- **Code**：`Push`（仅 `push_tag: true` 时需要）
 
 生成后立即复制 token，并将其保存为 GitHub repository secret `GITLAB_TOKEN`。
 token 所属用户仍需对目标项目拥有 `Developer` 或更高权限。
@@ -80,11 +81,11 @@ token 所属用户仍需对目标项目拥有 `Developer` 或更高权限。
 
 传入 `atomgit_token` 时：
 
-1. 通过 git 推送 tag 到 AtomGit
+1. `push_tag` 为 `true` 时，通过 git 推送 tag 到 AtomGit
 2. 创建或更新 release，同步 GitHub 的 release 描述
 3. 从 GitHub 下载 release 附件并发上传到 AtomGit（自动跳过源码归档）
 
-传入 `gitlab_token` 时，先推送 GitLab tag，再将 GitHub Release 附件上传到 GitLab Generic Package Registry（包名为 `github-release`，版本为 tag 去掉开头的 `v`），最后创建或更新 GitLab Release 并关联这些包下载地址。GitLab tag 必须是 `vX.Y.Z` 或 `X.Y.Z` 格式。
+传入 `gitlab_token` 时，按 `push_tag` 决定是否推送 tag，再将 GitHub Release 附件上传到 GitLab Generic Package Registry（包名为 `github-release`，版本为 tag 去掉开头的 `v`），最后创建或更新 GitLab Release 并关联这些包下载地址。GitLab tag 必须是 `vX.Y.Z` 或 `X.Y.Z` 格式。
 
 两个 token 都传入时，两个平台会依次同步。
 
@@ -135,7 +136,7 @@ jobs:
 
 ## 手动同步
 
-通过 `workflow_dispatch` 手动同步指定 tag。只同步 GitLab 时可以省略 checkout 和 AtomGit token：
+通过 `workflow_dispatch` 手动同步指定 tag。`push_tag` 为 `true` 时需要先 checkout；如果目标平台已有 tag，可以设置 `push_tag: false` 省略 checkout：
 
 ```yaml
 name: Sync release

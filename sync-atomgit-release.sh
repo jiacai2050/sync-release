@@ -10,6 +10,7 @@
 # Optional:
 #   ATOMGIT_PROJECT - project path, defaults to GITHUB_REPOSITORY
 #   ATOMGIT_USER    - atomgit username for git push
+#   PUSH_TAG        - push tag to atomgit (default: true)
 
 set -euo pipefail
 
@@ -20,7 +21,12 @@ set -euo pipefail
 ATOMGIT_PROJECT="${ATOMGIT_PROJECT:-${GITHUB_REPOSITORY}}"
 ATOMGIT_USER="${ATOMGIT_USER:-${ATOMGIT_PROJECT%%/*}}"
 UPLOAD_JOBS="${UPLOAD_JOBS:-4}"
+PUSH_TAG="${PUSH_TAG:-true}"
 GITHUB_STEP_SUMMARY="${GITHUB_STEP_SUMMARY:-}"
+if [[ "$PUSH_TAG" != "true" && "$PUSH_TAG" != "false" ]]; then
+  echo "PUSH_TAG must be true or false." >&2
+  exit 1
+fi
 if ! [[ "$UPLOAD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
   echo "UPLOAD_JOBS must be a positive integer." >&2
   exit 1
@@ -39,11 +45,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Push tag to atomgit first.
-echo "Pushing tag ${TAG} to atomgit ..."
-git push --force \
-  "https://${ATOMGIT_USER}:${ATOMGIT_TOKEN}@atomgit.com/${ATOMGIT_PROJECT}.git" \
-  "refs/tags/${TAG}:refs/tags/${TAG}"
+if [[ "$PUSH_TAG" == "true" ]]; then
+  echo "Pushing tag ${TAG} to atomgit ..."
+  git push --force \
+    "https://${ATOMGIT_USER}:${ATOMGIT_TOKEN}@atomgit.com/${ATOMGIT_PROJECT}.git" \
+    "refs/tags/${TAG}:refs/tags/${TAG}"
+fi
 
 # Get release notes from GitHub
 BODY=$(gh release view "$TAG" --json body -q .body)

@@ -7,6 +7,7 @@
 # Optional:
 #   GITLAB_PROJECT - project path, defaults to GITHUB_REPOSITORY
 #   GITHUB_STEP_SUMMARY
+#   PUSH_TAG - push tag to GitLab (default: true)
 
 set -euo pipefail
 
@@ -21,8 +22,13 @@ GITLAB_TAG=$(printf '%s' "$TAG" | jq -sRr @uri)
 AUTH_HEADER="PRIVATE-TOKEN: ${GITLAB_TOKEN}"
 GITHUB_STEP_SUMMARY="${GITHUB_STEP_SUMMARY:-}"
 UPLOAD_JOBS="${UPLOAD_JOBS:-4}"
+PUSH_TAG="${PUSH_TAG:-true}"
 PACKAGE_NAME="github-release"
 PACKAGE_VERSION="${TAG#v}"
+if [[ "$PUSH_TAG" != "true" && "$PUSH_TAG" != "false" ]]; then
+  echo "PUSH_TAG must be true or false." >&2
+  exit 1
+fi
 if ! [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "TAG must be vX.Y.Z or X.Y.Z for GitLab Generic Package Registry uploads." >&2
   exit 1
@@ -33,30 +39,22 @@ if ! [[ "$UPLOAD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 release_json=$(mktemp)
-askpass_file=$(mktemp)
 existing_links=$(mktemp)
 download_dir=$(mktemp -d)
 link_dir=$(mktemp -d)
 release_response=""
 cleanup() {
-  rm -f "$release_json" "$askpass_file" "$existing_links" "$release_response"
+  rm -f "$release_json" "$existing_links" "$release_response"
   rm -rf "$download_dir" "$link_dir"
 }
 trap cleanup EXIT
 
-cat >"$askpass_file" <<'EOF'
-#!/bin/sh
-case "$1" in
-  *Username*) printf '%s\n' oauth2 ;;
-  *) printf '%s\n' "$GITLAB_TOKEN" ;;
-esac
-EOF
-chmod 700 "$askpass_file"
-
-echo "Pushing tag ${TAG} to GitLab ..."
-GIT_ASKPASS="$askpass_file" GIT_TERMINAL_PROMPT=0 git push --force \
-  "https://gitlab.com/${GITLAB_PROJECT}.git" \
-  "refs/tags/${TAG}:refs/tags/${TAG}"
+if [[ "$PUSH_TAG" == "true" ]]; then
+  echo "Pushing tag ${TAG} to GitLab ..."
+  GIT_TERMINAL_PROMPT=0 git push --force \
+    "https://oauth2:${GITLAB_TOKEN}@gitlab.com/${GITLAB_PROJECT}.git" \
+    "refs/tags/${TAG}:refs/tags/${TAG}"
+fi
 
 echo "Reading GitHub release ${TAG} ..."
 gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" >"$release_json"

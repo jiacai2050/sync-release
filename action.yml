@@ -6,6 +6,10 @@ inputs:
   tag:
     description: 'Release tag to sync (e.g. v1.2.0)'
     required: true
+  push_tag:
+    description: 'Push the tag to the target providers before syncing'
+    required: false
+    default: 'true'
   upload_jobs:
     description: 'Max concurrent asset uploads'
     required: false
@@ -38,9 +42,14 @@ runs:
       env:
         ATOMGIT_TOKEN: ${{ inputs.atomgit_token }}
         GITLAB_TOKEN: ${{ inputs.gitlab_token }}
+        PUSH_TAG: ${{ inputs.push_tag }}
       run: |
         if [[ -z "$ATOMGIT_TOKEN" && -z "$GITLAB_TOKEN" ]]; then
           echo "At least one of atomgit_token or gitlab_token is required." >&2
+          exit 1
+        fi
+        if [[ "$PUSH_TAG" != "true" && "$PUSH_TAG" != "false" ]]; then
+          echo "push_tag must be true or false." >&2
           exit 1
         fi
 
@@ -53,6 +62,7 @@ runs:
         ATOMGIT_TOKEN: ${{ inputs.atomgit_token }}
         ATOMGIT_USER: ${{ inputs.atomgit_user }}
         UPLOAD_JOBS: ${{ inputs.upload_jobs }}
+        PUSH_TAG: ${{ inputs.push_tag }}
         TAG: ${{ inputs.tag }}
         ATOMGIT_PROJECT: ${{ inputs.atomgit_project }}
 
@@ -65,4 +75,5 @@ runs:
         GITLAB_TOKEN: ${{ inputs.gitlab_token }}
         GITLAB_PROJECT: ${{ inputs.gitlab_project }}
         UPLOAD_JOBS: ${{ inputs.upload_jobs }}
+        PUSH_TAG: ${{ inputs.push_tag }}
         TAG: ${{ inputs.tag }}
