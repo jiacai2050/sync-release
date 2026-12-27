@@ -6,33 +6,37 @@ inputs:
   tag:
     description: 'Release tag to sync (e.g. v1.2.0)'
     required: true
-  push_tag:
+  push-tag:
     description: 'Push the tag to the target providers before syncing'
     required: false
     default: 'true'
-  upload_jobs:
+  upload-jobs:
     description: 'Max concurrent asset uploads'
     required: false
     default: '4'
 
   # AtomGit
-  atomgit_token:
+  atomgit-token:
     description: 'AtomGit API token'
     required: false
-  atomgit_project:
+  atomgit-project:
     description: 'AtomGit project path. Defaults to the GitHub repository.'
     required: false
-  atomgit_user:
+  atomgit-user:
     description: 'AtomGit username for git push. Defaults to the project owner.'
     required: false
 
   # GitLab
-  gitlab_token:
+  gitlab-token:
     description: 'GitLab API token'
     required: false
-  gitlab_project:
+  gitlab-project:
     description: 'GitLab project path. Defaults to the GitHub repository.'
     required: false
+  gitlab-package-name:
+    description: 'GitLab Generic Package Registry package name'
+    required: false
+    default: 'release'
 
 runs:
   using: 'composite'
@@ -40,40 +44,41 @@ runs:
     - name: Validate providers
       shell: bash
       env:
-        ATOMGIT_TOKEN: ${{ inputs.atomgit_token }}
-        GITLAB_TOKEN: ${{ inputs.gitlab_token }}
-        PUSH_TAG: ${{ inputs.push_tag }}
+        ATOMGIT_TOKEN: ${{ inputs['atomgit-token'] }}
+        GITLAB_TOKEN: ${{ inputs['gitlab-token'] }}
+        PUSH_TAG: ${{ inputs['push-tag'] }}
       run: |
         if [[ -z "$ATOMGIT_TOKEN" && -z "$GITLAB_TOKEN" ]]; then
-          echo "At least one of atomgit_token or gitlab_token is required." >&2
+          echo "At least one of atomgit-token or gitlab-token is required." >&2
           exit 1
         fi
         if [[ "$PUSH_TAG" != "true" && "$PUSH_TAG" != "false" ]]; then
-          echo "push_tag must be true or false." >&2
+          echo "push-tag must be true or false." >&2
           exit 1
         fi
 
     - name: Sync release to atomgit
-      if: ${{ inputs.atomgit_token != '' }}
+      if: ${{ inputs['atomgit-token'] != '' }}
       shell: bash
       run: ${{ github.action_path }}/sync-atomgit-release.sh
       env:
         GH_TOKEN: ${{ github.token }}
-        ATOMGIT_TOKEN: ${{ inputs.atomgit_token }}
-        ATOMGIT_USER: ${{ inputs.atomgit_user }}
-        UPLOAD_JOBS: ${{ inputs.upload_jobs }}
-        PUSH_TAG: ${{ inputs.push_tag }}
+        ATOMGIT_TOKEN: ${{ inputs['atomgit-token'] }}
+        ATOMGIT_USER: ${{ inputs['atomgit-user'] }}
+        UPLOAD_JOBS: ${{ inputs['upload-jobs'] }}
+        PUSH_TAG: ${{ inputs['push-tag'] }}
         TAG: ${{ inputs.tag }}
-        ATOMGIT_PROJECT: ${{ inputs.atomgit_project }}
+        ATOMGIT_PROJECT: ${{ inputs['atomgit-project'] }}
 
     - name: Sync release to GitLab
-      if: ${{ inputs.gitlab_token != '' }}
+      if: ${{ inputs['gitlab-token'] != '' }}
       shell: bash
       run: ${{ github.action_path }}/sync-gitlab-release.sh
       env:
         GH_TOKEN: ${{ github.token }}
-        GITLAB_TOKEN: ${{ inputs.gitlab_token }}
-        GITLAB_PROJECT: ${{ inputs.gitlab_project }}
-        UPLOAD_JOBS: ${{ inputs.upload_jobs }}
-        PUSH_TAG: ${{ inputs.push_tag }}
+        GITLAB_TOKEN: ${{ inputs['gitlab-token'] }}
+        GITLAB_PROJECT: ${{ inputs['gitlab-project'] }}
+        GITLAB_PACKAGE_NAME: ${{ inputs['gitlab-package-name'] }}
+        UPLOAD_JOBS: ${{ inputs['upload-jobs'] }}
+        PUSH_TAG: ${{ inputs['push-tag'] }}
         TAG: ${{ inputs.tag }}

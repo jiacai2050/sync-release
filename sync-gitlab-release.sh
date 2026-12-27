@@ -6,6 +6,7 @@
 #   TAG, GITLAB_TOKEN, GH_TOKEN
 # Optional:
 #   GITLAB_PROJECT - project path, defaults to GITHUB_REPOSITORY
+#   GITLAB_PACKAGE_NAME - Generic Package Registry package name (default: release)
 #   GITHUB_STEP_SUMMARY
 #   PUSH_TAG - push tag to GitLab (default: true)
 
@@ -23,14 +24,10 @@ AUTH_HEADER="PRIVATE-TOKEN: ${GITLAB_TOKEN}"
 GITHUB_STEP_SUMMARY="${GITHUB_STEP_SUMMARY:-}"
 UPLOAD_JOBS="${UPLOAD_JOBS:-4}"
 PUSH_TAG="${PUSH_TAG:-true}"
-PACKAGE_NAME="github-release"
-PACKAGE_VERSION="${TAG#v}"
+PACKAGE_NAME="${GITLAB_PACKAGE_NAME:-release}"
+PACKAGE_VERSION="$TAG"
 if [[ "$PUSH_TAG" != "true" && "$PUSH_TAG" != "false" ]]; then
   echo "PUSH_TAG must be true or false." >&2
-  exit 1
-fi
-if ! [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "TAG must be vX.Y.Z or X.Y.Z for GitLab Generic Package Registry uploads." >&2
   exit 1
 fi
 if ! [[ "$UPLOAD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
