@@ -39,12 +39,38 @@ release_json=$(mktemp)
 existing_links=$(mktemp)
 download_dir=$(mktemp -d)
 link_dir=$(mktemp -d)
+failed_dir=$(mktemp -d)
 release_response=""
 cleanup() {
   rm -f "$release_json" "$existing_links" "$release_response"
-  rm -rf "$download_dir" "$link_dir"
+  rm -rf "$download_dir" "$link_dir" "$failed_dir"
 }
 trap cleanup EXIT
+
+release_web_url="https://gitlab.com/${GITLAB_PROJECT}/-/releases/${TAG}"
+write_summary() {
+  if [[ -z "$GITHUB_STEP_SUMMARY" ]]; then
+    return
+  fi
+  {
+    printf '## GitLab Release\n\n'
+    printf '[%s](%s)\n' "$release_web_url" "$release_web_url"
+    printf '\n### Uploaded assets\n\n'
+    while IFS= read -r -d '' link_file; do
+      local base
+      base=$(basename "$link_file")
+      printf -- "- \`%s\`\n" "${base%.json}"
+    done < <(find "$link_dir" -type f -name '*.json' -print0 | sort -z)
+    local failed_file
+    failed_file=$(find "$failed_dir" -type f -print -quit)
+    if [[ -n "$failed_file" ]]; then
+      printf '\n### Failed assets\n\n'
+      while IFS= read -r -d '' failed_file; do
+        printf -- "- \`%s\`\n" "$(basename "$failed_file")"
+      done < <(find "$failed_dir" -type f -print0 | sort -z)
+    fi
+  } >>"$GITHUB_STEP_SUMMARY"
+}
 
 if [[ "$PUSH_TAG" == "true" ]]; then
   echo "Pushing tag ${TAG} to GitLab ..."
@@ -109,6 +135,7 @@ upload_asset() {
   package_status=$(curl -sS -L -o "$package_file" -w '%{http_code}' \
     --header "$AUTH_HEADER" "$package_url") || {
     rm -f "$package_file"
+    touch "$failed_dir/$name"
     return 1
   }
   if [[ "$package_status" == 200 ]] && cmp -s "$file" "$package_file"; then
@@ -122,12 +149,14 @@ upload_asset() {
       "$package_url" >"$upload_response"; then
       cat "$upload_response" >&2
       rm -f "$upload_response" "$package_file"
+      touch "$failed_dir/$name"
       return 1
     fi
     rm -f "$upload_response"
   else
     echo "Failed to read GitLab package ${name} (HTTP ${package_status}); check Package Read permission." >&2
     rm -f "$package_file"
+    touch "$failed_dir/$name"
     return 1
   fi
   rm -f "$package_file"
@@ -141,7 +170,7 @@ upload_asset() {
     }' >"$link_file"
 }
 export -f upload_asset
-export AUTH_HEADER GITLAB_API GITLAB_PROJECT_ID PACKAGE_NAME PACKAGE_VERSION existing_links link_dir
+export AUTH_HEADER GITLAB_API GITLAB_PROJECT_ID PACKAGE_NAME PACKAGE_VERSION existing_links link_dir failed_dir
 
 gh release download "$TAG" --dir "$download_dir"
 # shellcheck disable=SC2016
@@ -153,6 +182,7 @@ else
   upload_status=$?
 fi
 if (( upload_status != 0 )); then
+  write_summary
   echo "One or more GitLab asset uploads failed (exit status: ${upload_status})." >&2
   exit "$upload_status"
 fi
@@ -191,12 +221,6 @@ while IFS= read -r -d '' link_file; do
     "$link_url" >/dev/null
 done < <(find "$link_dir" -type f -print0)
 
-release_web_url="https://gitlab.com/${GITLAB_PROJECT}/-/releases/${TAG}"
-if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
-  {
-    printf '## GitLab Release\n\n'
-    printf '[%s](%s)\n' "$release_web_url" "$release_web_url"
-  } >>"$GITHUB_STEP_SUMMARY"
-fi
+write_summary
 
 echo "Done: ${TAG} synced to GitLab."
